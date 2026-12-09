@@ -1,0 +1,12 @@
+@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Sora:wght@600;700&display=swap');
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+html, body { background: #08080C; color: white; }
+.cristal { background: rgba(0,0,0,.4); backdrop-filter: blur(28px) saturate(1.15); box-shadow: 0 24px 60px -12px rgba(0,0,0,.55); }
+.tarjeta { background: rgba(255,255,255,.05); border-radius: 1.5rem; padding: 1.25rem; }
+.campo { width: 100%; min-height: 44px; border-radius: 9999px; background: rgba(255,255,255,.08); padding: 0 1rem; outline: none; }
+.campo:focus-visible, button:focus-visible { box-shadow: 0 0 0 2px #c084fc; }
+.boton { min-height: 44px; border-radius: 9999px; padding: 0 1.25rem; font-weight: 600; background: rgba(255,255,255,.1); }
+.boton-marca { background: linear-gradient(90deg, #55108d, #2d1491); }

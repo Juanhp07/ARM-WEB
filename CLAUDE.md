@@ -31,3 +31,6 @@ El diseño completo está en `docs/diseno-arm.md`.
 - No hagas commits sin que se pidan. El repo está en `main`, sin commits todavía; el usuario quiere trabajar con ramas.
 - Prueba el cambio en el navegador antes de decir que funciona.
 - Pendiente de revisar: vista de celular, rechazar ventas y agregar gastos.
+
+## Diseño (para todo el equipo)
+Lee `DESIGN.md` antes de tocar la interfaz. La skill `bitszone-ui` viene dentro del repo en `.claude/skills/bitszone-ui/`.

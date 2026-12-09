@@ -1,0 +1,206 @@
+@keyframes storage-flow {
+  0% { background-position: 0% 50%; }
+  100% { background-position: 200% 50%; }
+}
+
+@keyframes storage-pulse {
+  0%, 100% { filter: brightness(1) drop-shadow(0 0 8px rgba(168,85,247,0.5)); }
+  50% { filter: brightness(1.2) drop-shadow(0 0 15px rgba(168,85,247,0.8)); }
+}
+
+.animated-storage-bar {
+  background-size: 200% auto;
+  animation: storage-flow 3s linear infinite, storage-pulse 2s ease-in-out infinite;
+}
+
+
+@keyframes marquee-pingpong {
+  0%, 5% { transform: translateX(0px); }
+  48%, 52% { transform: translateX(var(--overflow-amount, -50px)); }
+  95%, 100% { transform: translateX(0px); }
+}
+.animate-marquee-pingpong {
+  animation: marquee-pingpong 14s ease-in-out infinite;
+  width: max-content;
+}
+/* Now-playing equalizer bars (organic rhythmic breathing) */
+.eq-bar {
+  transform-origin: bottom;
+  will-change: transform;
+  transition: transform 0.45s cubic-bezier(0.16, 1, 0.3, 1);
+}
+.eq-bar-1 {
+  animation: eq-bounce-1 1.15s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+.eq-bar-2 {
+  animation: eq-bounce-2 0.88s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+.eq-bar-3 {
+  animation: eq-bounce-3 1.32s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+.eq-bar-4 {
+  animation: eq-bounce-4 0.98s cubic-bezier(0.4, 0, 0.2, 1) infinite alternate;
+}
+
+@keyframes eq-bounce-1 {
+  0% { transform: scaleY(0.25); }
+  25% { transform: scaleY(0.85); }
+  50% { transform: scaleY(0.4); }
+  75% { transform: scaleY(1); }
+  100% { transform: scaleY(0.3); }
+}
+@keyframes eq-bounce-2 {
+  0% { transform: scaleY(0.3); }
+  30% { transform: scaleY(1); }
+  55% { transform: scaleY(0.5); }
+  80% { transform: scaleY(0.9); }
+  100% { transform: scaleY(0.25); }
+}
+@keyframes eq-bounce-3 {
+  0% { transform: scaleY(0.25); }
+  20% { transform: scaleY(0.7); }
+  45% { transform: scaleY(0.35); }
+  70% { transform: scaleY(0.95); }
+  100% { transform: scaleY(0.4); }
+}
+@keyframes eq-bounce-4 {
+  0% { transform: scaleY(0.35); }
+  35% { transform: scaleY(0.8); }
+  60% { transform: scaleY(0.3); }
+  85% { transform: scaleY(1); }
+  100% { transform: scaleY(0.25); }
+}
+
+/* Now-playing row: dark glow in the album's colour that fills with the song, its leading edge a soft diagonal */
+.aurora-fill {
+  background:
+    radial-gradient(80% 180% at 0% 50%, color-mix(in srgb, var(--album-tint, #6b21a8) 55%, black 30%), transparent 75%),
+    linear-gradient(90deg,
+      color-mix(in srgb, var(--album-tint, #6b21a8) 45%, black 55%),
+      color-mix(in srgb, var(--album-tint, #6b21a8) 35%, black 65%));
+  background-size: 100% 100%, 200% 100%;
+  animation: aurora-drift 7s ease-in-out infinite alternate;
+  mask-image: linear-gradient(110deg, black 0%, black calc(100% - 70px), transparent 100%);
+  -webkit-mask-image: linear-gradient(110deg, black 0%, black calc(100% - 70px), transparent 100%);
+}
+@keyframes aurora-drift {
+  from { background-position: 0 0, 0% 0; }
+  to { background-position: 0 0, 100% 0; }
+}
+@media (prefers-reduced-motion: reduce) { .aurora-fill, .eq-bar { animation: none; } }
+
+/* Edit mode (library): cards wobble a little, like icons on the iOS home screen */
+@keyframes jiggle { from { rotate: -1.1deg; } to { rotate: 1.1deg; } }
+.jiggle { animation: jiggle 0.26s ease-in-out infinite alternate; animation-delay: var(--jd, 0s); transform-origin: 50% 60%; }
+@media (prefers-reduced-motion: reduce) { .jiggle { animation: none; } }
+
+/* Micro-interactions: buttons dip a little when pressed and spring back with a small overshoot */
+.pop-press { transition: transform 0.22s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s, background-color 0.2s; }
+.pop-press:active { transform: scale(0.86); transition-duration: 0.08s; }
+@keyframes pop-in { 0% { transform: scale(0.4); opacity: 0.2; } 60% { transform: scale(1.25); opacity: 1; } 100% { transform: scale(1); } }
+.pop-in { animation: pop-in 0.38s cubic-bezier(0.34, 1.56, 0.64, 1); }
+@media (prefers-reduced-motion: reduce) { .pop-in { animation: none; } .pop-press:active { transform: none; } }
+
+/* Long title that slides to its end while hovered and eases back smoothly when the pointer leaves */
+.marquee-slide {
+  width: max-content;
+  /* same duration and curve back as forward, so leaving the title eases back as gently as it slid */
+  transition: transform var(--slide-duration, 3s) ease-in-out;
+}
+.marquee-hover-scope:hover .marquee-slide {
+  transform: translateX(var(--overflow-amount, -50px));
+  transition: transform var(--slide-duration, 3s) ease-in-out;
+}
+
+/* Long titles only scroll while their row is hovered */
+.marquee-on-hover { width: max-content; }
+.group:hover .marquee-on-hover {
+  animation: marquee-pingpong 14s ease-in-out infinite;
+}
+
+@keyframes spin_words {
+  0%, 20% { transform: translateY(0); }
+  25%, 45% { transform: translateY(-1.2em); }
+  50%, 70% { transform: translateY(-2.4em); }
+  75%, 95% { transform: translateY(-3.6em); }
+  100% { transform: translateY(-4.8em); }
+}
+
+.text-scroller {
+  display: inline-grid;
+  overflow: hidden;
+  position: relative;
+  height: 1.2em; /* match line height */
+  vertical-align: bottom;
+}
+
+.text-scroller::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    rgba(10, 0, 20, 1) 0%,
+    transparent 15%,
+    transparent 85%,
+    rgba(10, 0, 20, 1) 100%
+  );
+  z-index: 20;
+  pointer-events: none;
+}
+
+.scroller-inner {
+  display: flex;
+  flex-direction: column;
+  animation: spin_words 10s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.scroller-word {
+  display: flex;
+  align-items: center;
+  height: 1.2em;
+  padding-left: 0.15em;
+  padding-right: 0.15em;
+}
+
+/* Universal scrollbar-hide utility */
+.scrollbar-hide {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+.scrollbar-hide::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+/* Complete player-wide scrollbar suppression (avoids scrollbar flash/flicker in Descargas, Biblioteca, etc.) */
+#player-app-root,
+#player-app-root *,
+#main-scroll-container,
+#main-scroll-container * {
+  -ms-overflow-style: none !important;
+  scrollbar-width: none !important;
+}
+#player-app-root::-webkit-scrollbar,
+#player-app-root *::-webkit-scrollbar,
+#main-scroll-container::-webkit-scrollbar,
+#main-scroll-container *::-webkit-scrollbar {
+  display: none !important;
+  width: 0 !important;
+  height: 0 !important;
+  background: transparent !important;
+}
+
+
+/* The player fills the visible screen: dvh follows the browser toolbar, vh is the fallback for old browsers.
+   Two Tailwind utilities (h-screen + h-[100dvh]) can't do this: whichever the compiled CSS lists last wins,
+   and that was 100vh, which hides the bottom of the app behind the phone's toolbar. */
+.app-viewport-height {
+  height: 100vh;
+}
+@supports (height: 100dvh) {
+  .app-viewport-height {
+    height: 100dvh;
+  }
+}

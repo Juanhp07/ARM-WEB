@@ -7,6 +7,7 @@ import { Chats } from '../components/Chats';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LiquidTabs } from '../components/LiquidTabs';
 import { ToastContainer } from '../components/ToastContainer';
+import { Miniatura, Visor } from '../components/Visor';
 import { installPressFx } from '../components/pressFx';
 import { falta, responder, type Ajustes as Config, type Chat, type Entrada, type Salida, type Venta } from '../lib/bot';
 import { esEfectivo, leerValor, soles } from '../lib/ventas';
@@ -115,6 +116,7 @@ export default function Panel() {
   const [filtro, setFiltro] = useState<'validada' | 'rechazada'>('validada');
   const [rechazar, setRechazar] = useState<number | null>(null);
   const [telegram, setTelegram] = useState('');
+  const [borrar, setBorrar] = useState<string | null>(null);
   const actual = useRef<Datos | null>(null);
 
   // Única forma de cambiar datos: el envío a Telegram queda fuera del render de React.
@@ -232,7 +234,8 @@ export default function Panel() {
             onCliente={(id, entrada) => aplicar((d, envios) => llega(d, id, entrada, envios))}
             // Responder como negocio toma el chat, así el bot no habla encima.
             onAsesor={(id, texto) => aplicar((d, envios) => escribir(cambiarChat(d, id, (c) => ({ ...c, modo: 'manual', pedido: null })), id, texto, 'asesor', envios))}
-            onModo={(id, modo) => aplicar((d) => cambiarChat(d, id, (c) => ({ ...c, modo, pedido: null, fallos: 0 })))} />
+            onModo={(id, modo) => aplicar((d) => cambiarChat(d, id, (c) => ({ ...c, modo, pedido: null, fallos: 0 })))}
+            onBorrar={setBorrar} />
         )}
 
         {seccion === 'validar' && (
@@ -254,7 +257,7 @@ export default function Panel() {
                       <Ubicacion v={v} />
                       {v.captura && (v.captura === 'prueba'
                         ? <p className="text-sm text-white/55">📷 Captura de prueba</p>
-                        : <a href={v.captura} target="_blank" rel="noreferrer"><img src={v.captura} alt={`Captura del pago #${v.id}`} className="mt-2 max-h-40 rounded-2xl" /></a>)}
+                        : <Miniatura src={v.captura} alt={`Captura del pago #${v.id}`} className="mt-2 max-h-40" />)}
                     </div>
                     <button onClick={() => resolver(v.id, 'validada')} disabled={sinUbicacion} className="boton boton-marca disabled:cursor-not-allowed disabled:opacity-40">{efectivo ? 'Cobrado: validar' : 'Validar pago'}</button>
                     <button onClick={() => setRechazar(v.id)} className="boton text-red-300">Rechazar</button>
@@ -340,6 +343,13 @@ export default function Panel() {
 
       <ConfirmDialog open={rechazar !== null} title="¿Rechazar venta?" text="Se le avisará al cliente." confirmLabel="Rechazar"
         onCancel={() => setRechazar(null)} onConfirm={() => { resolver(rechazar!, 'rechazada'); setRechazar(null); }} />
+      <ConfirmDialog open={borrar !== null} title="¿Borrar chat?" confirmLabel="Borrar"
+        text={pendientes.some((v) => v.chatId === borrar)
+          ? 'Tiene un pedido por validar: la venta se queda, pero el cliente ya no recibirá los avisos.'
+          : 'Se borran los mensajes. Las ventas se conservan.'}
+        onCancel={() => setBorrar(null)}
+        onConfirm={() => { aplicar((d) => ({ ...d, chats: d.chats.filter((c) => c.id !== borrar) })); setBorrar(null); avisar('Chat borrado'); }} />
+      <Visor />
       <ToastContainer />
     </div>
   );

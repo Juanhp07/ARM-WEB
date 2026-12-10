@@ -1,6 +1,8 @@
 'use client';
-import { useState, type FormEvent } from 'react';
-import { ArrowLeft, Bot, Camera, MapPin, Plus, User } from 'lucide-react';
+import { useState, type FormEvent, type MouseEvent } from 'react';
+import { ArrowLeft, Bot, Camera, MapPin, MoreHorizontal, Plus, Trash2, User } from 'lucide-react';
+import { PopoverMenu } from './PopoverMenu';
+import { Miniatura } from './Visor';
 import type { Chat, Entrada, Mensaje, Pago } from '../lib/bot';
 
 const ESTADO = { bot: 'Piloto automático', espera: 'Esperando asesor', manual: 'Manual' };
@@ -10,7 +12,7 @@ type Props = {
   chats: Chat[]; pagos: Record<string, Pago>; disponible: boolean; telegram: string;
   onDisponible: (v: boolean) => void; onNuevo: () => string;
   onCliente: (id: string, entrada: Entrada) => void; onAsesor: (id: string, texto: string) => void;
-  onModo: (id: string, modo: 'bot' | 'manual') => void;
+  onModo: (id: string, modo: 'bot' | 'manual') => void; onBorrar: (id: string) => void;
 };
 
 const enviar = (accion: (texto: string) => void) => (e: FormEvent<HTMLFormElement>) => {
@@ -27,12 +29,21 @@ function Imagen({ m, pagos }: { m: Mensaje; pagos: Record<string, Pago> }) {
   if (m.imagen === 'prueba') return <span className="block">📷 Captura de prueba</span>;
   const src = m.imagen.startsWith('qr:') ? pagos[m.imagen.slice(3)]?.qr : m.imagen;
   if (!src) return <span className="block">🖼️ Imagen no disponible</span>;
-  return <a href={src.startsWith('data:') ? undefined : src} target="_blank" rel="noreferrer"><img src={src} alt={m.imagen.startsWith('qr:') ? `QR de ${m.imagen.slice(3)}` : 'Foto del cliente'} className="my-1 max-h-48 rounded-2xl" /></a>;
+  return <Miniatura src={src} alt={m.imagen.startsWith('qr:') ? `QR de ${m.imagen.slice(3)}` : 'Foto del cliente'} className="my-1 max-h-48" />;
 }
 
-export function Chats({ chats, pagos, disponible, telegram, onDisponible, onNuevo, onCliente, onAsesor, onModo }: Props) {
+export function Chats({ chats, pagos, disponible, telegram, onDisponible, onNuevo, onCliente, onAsesor, onModo, onBorrar }: Props) {
   const [abierto, setAbierto] = useState<string | null>(null);
   const chat = chats.find((c) => c.id === abierto);
+  const [menu, setMenu] = useState<{ id: string; x: number; y: number } | null>(null);
+  const elegido = chats.find((c) => c.id === menu?.id);
+
+  // Clic derecho (o el botón "⋯" en celular y teclado).
+  const abrirMenu = (id: string) => (e: MouseEvent<HTMLElement>) => {
+    e.preventDefault();
+    const r = e.currentTarget.getBoundingClientRect();
+    setMenu({ id, x: e.clientX || r.left, y: e.clientY || r.bottom });
+  };
 
   return (
     <>
@@ -45,7 +56,7 @@ export function Chats({ chats, pagos, disponible, telegram, onDisponible, onNuev
           <li><button onClick={() => setAbierto(onNuevo())} className="boton flex w-full items-center justify-center gap-2"><Plus className="h-4 w-4" /> Chat de prueba</button></li>
           {chats.map((c) => (
             <li key={c.id}>
-              <button onClick={() => setAbierto(c.id)} aria-current={c.id === abierto || undefined} className={`w-full rounded-3xl px-4 py-3 text-left ${c.id === abierto ? 'bg-white/15' : 'bg-white/5'}`}>
+              <button onClick={() => setAbierto(c.id)} onContextMenu={abrirMenu(c.id)} aria-current={c.id === abierto || undefined} className={`w-full rounded-3xl px-4 py-3 text-left ${c.id === abierto ? 'bg-white/15' : 'bg-white/5'}`}>
                 <span className="block truncate font-semibold">{c.nombre}</span>
                 <span className={`block truncate text-xs ${c.modo === 'espera' ? 'text-amber-300' : 'text-white/55'}`}>{c.modo === 'espera' ? '🔔 Esperando asesor' : c.mensajes.at(-1)?.texto || (c.mensajes.length ? '📷 Imagen' : 'Sin mensajes')}</span>
               </button>
@@ -65,6 +76,7 @@ export function Chats({ chats, pagos, disponible, telegram, onDisponible, onNuev
               <button onClick={() => onModo(chat.id, chat.modo === 'manual' ? 'bot' : 'manual')} className="boton flex items-center gap-2">
                 {chat.modo === 'manual' ? <><Bot className="h-4 w-4" /> Devolver al bot</> : <><User className="h-4 w-4" /> Tomar chat</>}
               </button>
+              <button onClick={abrirMenu(chat.id)} aria-label="Más opciones del chat" aria-haspopup="menu" className="boton px-3"><MoreHorizontal className="h-4 w-4" /></button>
             </header>
             <div role="log" aria-live="polite" className="flex h-[40dvh] flex-col-reverse gap-2 overflow-y-auto">
               {[...chat.mensajes].reverse().map((m, i) => (
@@ -94,6 +106,13 @@ export function Chats({ chats, pagos, disponible, telegram, onDisponible, onNuev
           </section>
         )}
       </div>
+      <PopoverMenu open={!!elegido} anchor={menu} onClose={() => setMenu(null)} items={!elegido ? [] : [
+        { label: 'Abrir chat', onSelect: () => setAbierto(elegido.id) },
+        elegido.modo === 'manual'
+          ? { label: 'Devolver al bot', icon: <Bot className="h-4 w-4" />, onSelect: () => onModo(elegido.id, 'bot') }
+          : { label: 'Tomar chat', icon: <User className="h-4 w-4" />, onSelect: () => onModo(elegido.id, 'manual') },
+        { label: 'Borrar chat', icon: <Trash2 className="h-4 w-4" />, danger: true, onSelect: () => onBorrar(elegido.id) },
+      ]} />
     </>
   );
 }

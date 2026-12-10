@@ -1,35 +1,106 @@
 'use client';
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { BarChart3, CheckCircle2, MessageCircle, Receipt, Settings, ShoppingBag } from 'lucide-react';
+import { Ajustes } from '../components/Ajustes';
+import { Chats } from '../components/Chats';
 import { ConfirmDialog } from '../components/ConfirmDialog';
 import { LiquidTabs } from '../components/LiquidTabs';
 import { ToastContainer } from '../components/ToastContainer';
 import { installPressFx } from '../components/pressFx';
-import { comision, leerValor, leerVenta, type Lectura } from '../lib/ventas';
+import { falta, responder, type Ajustes as Config, type Chat, type Entrada, type Salida, type Venta } from '../lib/bot';
+import { esEfectivo, leerValor, soles } from '../lib/ventas';
 
-type Venta = Lectura & { id: number; vendedora: string; fecha: string; estado: 'por_validar' | 'validada' | 'rechazada'; comision: number };
 type Gasto = { id: number; categoria: string; valor: number; fecha: string };
-type Mensaje = { de: string; texto: string };
-type Datos = { porcentaje: number; ventas: Venta[]; gastos: Gasto[]; chat: Mensaje[] };
+type Datos = { ajustes: Config; chats: Chat[]; ventas: Venta[]; gastos: Gasto[]; offset: number };
+type Envio = { chatId: number; texto: string; imagen?: string; pedirUbicacion?: boolean };
 
-// shortcut: datos en el navegador de una sola persona; se reemplaza por Supabase en el paso 2 del diseño.
-const CLAVE = 'arm-demo-v1';
+// shortcut: datos en el navegador de una sola persona y una sola pestaña; se reemplaza por Supabase.
+const CLAVE = 'arm-peru-v1';
 
 const hace = (meses: number) => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - meses); return d.toISOString(); };
 const ejemplo = (): Datos => ({
-  porcentaje: 10,
-  ventas: [3, 2, 1, 0].map((m, i) => ({ id: i + 1, ciudad: ['Cali', 'Bogotá', 'Medellín', 'Pereira'][i], referencia: String(20 + i), valor: [180000, 260000, 220000, 90000][i], medio: 'Nequi', vendedora: 'Ana', fecha: hace(m), estado: 'validada', comision: [18000, 26000, 22000, 9000][i] })),
-  gastos: [{ id: 1, categoria: 'Publicidad', valor: 60000, fecha: hace(1) }, { id: 2, categoria: 'Envíos', valor: 25000, fecha: hace(0) }],
-  chat: [{ de: 'ARM', texto: 'Escribe una venta así: Pereira, 28, 50 mil, Nequi' }],
+  ajustes: {
+    bienvenida: '¡Hola! 👋 Gracias por escribirnos. Pregunta lo que necesites, escribe "quiero" para pedir o "asesor" para hablar con una persona.',
+    noEntiendo: 'No te entendí. Escribe "quiero" para pedir o "asesor" para hablar con una persona.',
+    asesorSi: 'Te paso con un asesor, en un momento te responde.',
+    asesorNo: 'Ahora no hay asesores disponibles. Te responderemos pronto.',
+    disponible: true,
+    pagos: {
+      Yape: { texto: 'Yapea al 999 999 999 (Tu negocio).' },
+      Plin: { texto: 'Plinea al 999 999 999 (Tu negocio).' },
+      Transferencia: { texto: 'BCP soles: 000-00000000-0-00\nCCI: 000-000-000000000000-00\nTitular: Tu negocio' },
+    },
+    pedirCaptura: 'Cuando pagues, envíanos la captura por aquí 📸',
+    capturaRecibida: '¡Recibimos tu captura! Vamos a validar el pago.',
+    pagoValidado: '✅ Validamos tu pago. ¡Gracias por tu compra!',
+    efectivo: 'Perfecto, pagas en efectivo al repartidor cuando recibas tu pedido.',
+    pedirUbicacion: '📍 Envíanos tu ubicación (o escribe tu dirección y una referencia).',
+    ubicacionRecibida: '¡Listo! Ya tenemos tu ubicación y coordinamos la entrega. 🛵',
+    claves: [{ palabra: 'precio', respuesta: 'Polo S/ 35.00 y casaca S/ 89.90.' }, { palabra: 'envío', respuesta: 'Lima S/ 10.00. Provincias por Shalom u Olva.' }],
+    productos: [{ nombre: 'Polo', precio: 3500 }, { nombre: 'Casaca', precio: 8990 }],
+  },
+  chats: [],
+  ventas: [3, 2, 1, 0].map((m, i) => ({ id: i + 1, chatId: '', cliente: ['María', 'José', 'Lucía', 'Carlos'][i], producto: 'Polo', ciudad: ['Lima', 'Arequipa', 'Trujillo', 'Lima'][i], valor: [18000, 26000, 22000, 9000][i], medio: 'Yape', fecha: hace(m), estado: 'validada' })),
+  gastos: [{ id: 1, categoria: 'Publicidad', valor: 6000, fecha: hace(1) }, { id: 2, categoria: 'Envíos', valor: 2500, fecha: hace(0) }],
+  offset: 0,
 });
 
-const pesos = (n: number) => '$' + n.toLocaleString('es-CO');
-const mes = (iso: string) => new Date(iso).toLocaleDateString('es-CO', { month: 'short', year: '2-digit' });
+const mes = (iso: string) => new Date(iso).toLocaleDateString('es-PE', { month: 'short', year: '2-digit' });
 const avisar = (t: string) => window.dispatchEvent(new CustomEvent('show-toast', { detail: t }));
 
+// En orden, para que el cliente no reciba las respuestas cambiadas.
+let cola: Promise<unknown> = Promise.resolve();
+const mandar = (envios: Envio[]) => {
+  for (const e of envios) {
+    cola = cola.then(async () => {
+      const r = await fetch('/api/telegram', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(e) }).catch(() => null);
+      if (!r?.ok) avisar('No se pudo enviar por Telegram');
+    });
+  }
+};
+
+const aEnvio = (chatId: number, s: Salida, a: Config): Envio => ({
+  chatId, texto: s.texto,
+  imagen: s.imagen?.startsWith('qr:') ? a.pagos[s.imagen.slice(3)]?.qr : undefined,
+  pedirUbicacion: s.texto === a.pedirUbicacion,
+});
+
+const cambiarChat = (d: Datos, id: string, cambio: (c: Chat) => Chat): Datos => ({ ...d, chats: d.chats.map((c) => (c.id === id ? cambio(c) : c)) });
+
+const chatNuevo = (id: string, nombre: string, telegramId?: number): Chat => ({ id, nombre, telegramId, modo: 'bot', mensajes: [], pedido: null, fallos: 0 });
+
+/** Mensaje de un cliente (Telegram o prueba): responde el bot y registra la compra si la confirmó. */
+function llega(d: Datos, id: string, entrada: Entrada, envios: Envio[]): Datos {
+  const chat = d.chats.find((c) => c.id === id)!;
+  const pendiente = [...d.ventas].reverse().find((v) => v.chatId === id && falta(v));
+  const r = responder(chat, entrada, d.ajustes, pendiente);
+  if (chat.telegramId) envios.push(...r.respuestas.map((x) => aEnvio(chat.telegramId!, x, d.ajustes)));
+  if (r.captura) avisar(`${chat.nombre} envió la captura del pago`);
+  if (r.ubicacion) avisar(`${chat.nombre} envió su ubicación`);
+  if (r.chat.modo === 'espera' && chat.modo !== 'espera') avisar(`${chat.nombre} está esperando un asesor`);
+  let ventas = d.ventas;
+  if (pendiente && (r.captura || r.ubicacion)) ventas = ventas.map((v) => (v.id === pendiente.id ? { ...v, captura: r.captura ?? v.captura, ubicacion: r.ubicacion ?? v.ubicacion } : v));
+  if (r.compra) ventas = [...ventas, { ...r.compra, id: Math.max(0, ...ventas.map((v) => v.id)) + 1, chatId: id, cliente: chat.nombre, fecha: new Date().toISOString(), estado: 'por_validar' }];
+  // El chat con actividad sube al primer lugar.
+  return { ...d, ventas, chats: [r.chat, ...d.chats.filter((c) => c.id !== id)] };
+}
+
+function escribir(d: Datos, id: string, texto: string, de: 'bot' | 'asesor', envios: Envio[]): Datos {
+  const chat = d.chats.find((c) => c.id === id);
+  if (chat?.telegramId) envios.push(aEnvio(chat.telegramId, { texto }, d.ajustes));
+  return cambiarChat(d, id, (c) => ({ ...c, mensajes: [...c.mensajes, { de, texto }] }));
+}
+
+const mapa = (u: string) => (u.startsWith('https://maps.google.com/') ? u : `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(u)}`);
+
+function Ubicacion({ v }: { v: Venta }) {
+  if (!v.ubicacion) return null;
+  return <a href={mapa(v.ubicacion)} target="_blank" rel="noreferrer" className="block truncate text-sm text-[#d8b4fe] underline">📍 {v.ubicacion.startsWith('https://') ? 'Ver ubicación' : v.ubicacion}</a>;
+}
+
 const SECCIONES = [
-  { id: 'chat', nombre: 'Simulador', Icono: MessageCircle },
+  { id: 'chat', nombre: 'Chats', Icono: MessageCircle },
   { id: 'validar', nombre: 'Por validar', Icono: CheckCircle2 },
   { id: 'ventas', nombre: 'Ventas', Icono: ShoppingBag },
   { id: 'gastos', nombre: 'Gastos', Icono: Receipt },
@@ -43,48 +114,67 @@ export default function Panel() {
   const [seccion, setSeccion] = useState<Seccion>('chat');
   const [filtro, setFiltro] = useState<'validada' | 'rechazada'>('validada');
   const [rechazar, setRechazar] = useState<number | null>(null);
+  const [telegram, setTelegram] = useState('');
+  const actual = useRef<Datos | null>(null);
+
+  // Única forma de cambiar datos: el envío a Telegram queda fuera del render de React.
+  const aplicar = (cambio: (d: Datos, envios: Envio[]) => Datos) => {
+    const envios: Envio[] = [];
+    actual.current = cambio(actual.current!, envios);
+    setDatos(actual.current);
+    try { localStorage.setItem(CLAVE, JSON.stringify(actual.current)); }
+    catch { avisar('No hay espacio para guardar: usa imágenes más pequeñas'); }
+    mandar(envios);
+  };
 
   useEffect(() => {
     installPressFx();
     let guardado: Datos | null = null;
     try { guardado = JSON.parse(localStorage.getItem(CLAVE) ?? 'null'); } catch {}
-    setDatos(guardado ?? ejemplo());
+    // Lo guardado antes puede no traer los ajustes nuevos: se completan con los de ejemplo.
+    actual.current = guardado ? { ...guardado, ajustes: { ...ejemplo().ajustes, ...guardado.ajustes } } : ejemplo();
+    setDatos(actual.current);
+
+    let vivo = true;
+    let espera: ReturnType<typeof setTimeout>;
+    const consultar = async () => {
+      const r = await fetch(`/api/telegram?offset=${actual.current!.offset}`).then((x) => x.json()).catch(() => ({ estado: 'error', mensajes: [] }));
+      if (!vivo) return;
+      setTelegram(r.estado);
+      if (r.mensajes.length) aplicar((d, envios) => {
+        for (const m of r.mensajes) {
+          if (m.update < d.offset) continue;
+          d = { ...d, offset: m.update + 1 };
+          if (!m.chatId) continue;
+          const id = `tg-${m.chatId}`;
+          if (!d.chats.some((c) => c.id === id)) d = { ...d, chats: [chatNuevo(id, m.nombre, m.chatId), ...d.chats] };
+          d = llega(d, id, { texto: m.texto, foto: m.foto, ubicacion: m.ubicacion }, envios);
+        }
+        return d;
+      });
+      espera = setTimeout(consultar, 2000);
+    };
+    consultar();
+    return () => { vivo = false; clearTimeout(espera); };
   }, []);
-  useEffect(() => { if (datos) localStorage.setItem(CLAVE, JSON.stringify(datos)); }, [datos]);
 
   if (!datos) return null;
-  const { ventas, gastos, chat, porcentaje } = datos;
+  const { ventas, gastos, chats, ajustes } = datos;
   const pendientes = ventas.filter((v) => v.estado === 'por_validar');
 
-  const enviar = (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    const form = e.currentTarget;
-    const texto = String(new FormData(form).get('texto')).trim();
-    if (!texto) return;
-    form.reset();
-    let nuevas = ventas;
-    let respuesta: string;
-    const leida = leerVenta(texto);
-    const ultima = pendientes.at(-1);
-    if (texto.toLowerCase() === 'no' && ultima) {
-      nuevas = ventas.filter((v) => v.id !== ultima.id);
-      respuesta = `Anulada la venta #${ultima.id}.`;
-    } else if (leida) {
-      const id = Math.max(0, ...ventas.map((v) => v.id)) + 1;
-      nuevas = [...ventas, { ...leida, id, vendedora: 'Tú', fecha: new Date().toISOString(), estado: 'por_validar', comision: 0 }];
-      respuesta = `#${id} · ${leida.ciudad} · ${leida.referencia} · ${pesos(leida.valor)} · ${leida.medio}. ¿Quedó bien? (responde "no" para anular)`;
-    } else {
-      respuesta = 'No la entendí. Escríbela así: Pereira, 28, 50 mil, Nequi';
-    }
-    setDatos({ ...datos, ventas: nuevas, chat: [...chat, { de: 'Tú', texto }, { de: 'ARM', texto: respuesta }] });
+  const nuevoChat = () => {
+    const id = `prueba-${Date.now()}`;
+    aplicar((d) => ({ ...d, chats: [chatNuevo(id, `Cliente de prueba ${d.chats.length + 1}`), ...d.chats] }));
+    return id;
   };
 
   const resolver = (id: number, estado: 'validada' | 'rechazada') => {
     const venta = ventas.find((v) => v.id === id)!;
-    const gana = estado === 'validada' ? comision(venta.valor, porcentaje) : 0;
-    const texto = estado === 'validada' ? `Venta #${id} validada. Tu comisión: ${pesos(gana)}` : `Venta #${id} rechazada.`;
-    setDatos({ ...datos, ventas: ventas.map((v) => (v.id === id ? { ...v, estado, comision: gana } : v)), chat: [...chat, { de: 'ARM', texto }] });
-    avisar(texto);
+    const textos = estado === 'rechazada'
+      ? [`No pudimos validar el pago del pedido #${id}. Escribe "asesor" para ayudarte.`]
+      : [ajustes.pagoValidado, ...(venta.ubicacion ? [] : [ajustes.pedirUbicacion])];
+    aplicar((d, envios) => textos.reduce((x, texto) => escribir(x, venta.chatId, texto, 'bot', envios), { ...d, ventas: d.ventas.map((v) => (v.id === id ? { ...v, estado } : v)) }));
+    avisar(estado === 'validada' ? `Venta #${id} validada` : `Venta #${id} rechazada`);
   };
 
   const agregarGasto = (e: FormEvent<HTMLFormElement>) => {
@@ -93,9 +183,9 @@ export default function Panel() {
     const f = new FormData(form);
     const categoria = String(f.get('categoria')).trim();
     const valor = leerValor(String(f.get('valor')));
-    if (!categoria || !valor) return avisar('Revisa la categoría y el valor');
+    if (!categoria || !valor) return avisar('Revisa la categoría y el monto');
     form.reset();
-    setDatos({ ...datos, gastos: [...gastos, { id: Date.now(), categoria, valor, fecha: new Date().toISOString() }] });
+    aplicar((d) => ({ ...d, gastos: [...d.gastos, { id: Date.now(), categoria, valor, fecha: new Date().toISOString() }] }));
     avisar('Gasto guardado');
   };
 
@@ -108,8 +198,8 @@ export default function Panel() {
 
   const fila = (v: Venta) => (
     <div className="min-w-0 flex-1">
-      <p className="truncate font-semibold">#{v.id} · {v.ciudad} · {v.referencia}</p>
-      <p className="text-sm text-white/55">{v.vendedora} · {v.medio} · {new Date(v.fecha).toLocaleDateString('es-CO')}</p>
+      <p className="truncate font-semibold">#{v.id} · {v.cliente} · {v.producto}</p>
+      <p className="text-sm text-white/55">{v.ciudad} · {v.medio} · {new Date(v.fecha).toLocaleDateString('es-PE')}</p>
     </div>
   );
 
@@ -126,40 +216,51 @@ export default function Panel() {
             <Icono className="relative h-5 w-5" />
             <span className="relative hidden md:inline">{nombre}</span>
             {id === 'validar' && pendientes.length > 0 && <span className="absolute right-0 top-0 rounded-full bg-[#a855f7] px-1.5 text-xs md:right-3 md:top-3">{pendientes.length}</span>}
+            {id === 'chat' && chats.some((c) => c.modo === 'espera') && <span className="absolute right-0 top-0 h-2.5 w-2.5 rounded-full bg-amber-300 md:right-3 md:top-4" />}
           </button>
         ))}
       </nav>
 
-      <main className="relative mx-auto max-w-3xl px-4 pb-28 pt-6 md:pb-10">
+      <main className="relative mx-auto max-w-4xl px-4 pb-28 pt-6 md:pb-10">
         <p className="text-sm text-white/40">Demo con datos de ejemplo</p>
         <h1 className="mb-5 font-sora text-3xl font-bold">{SECCIONES.find((s) => s.id === seccion)!.nombre}</h1>
 
         {seccion === 'chat' && (
-          <section className="tarjeta space-y-3">
-            <div role="log" aria-live="polite" className="flex h-[52dvh] flex-col-reverse gap-2 overflow-y-auto">
-              {[...chat].reverse().map((m, i) => (
-                <p key={chat.length - i} className={`max-w-[85%] rounded-3xl px-4 py-2 ${m.de === 'Tú' ? 'self-end bg-[#55108d]' : 'self-start bg-white/10'}`}>{m.texto}</p>
-              ))}
-            </div>
-            <form onSubmit={enviar} className="flex gap-2">
-              <input name="texto" className="campo" aria-label="Mensaje" placeholder="Pereira, 28, 50 mil, Nequi" autoComplete="off" />
-              <button className="boton boton-marca">Enviar</button>
-            </form>
-          </section>
+          <Chats chats={chats} pagos={ajustes.pagos} disponible={ajustes.disponible} telegram={telegram}
+            onDisponible={(disponible) => aplicar((d) => ({ ...d, ajustes: { ...d.ajustes, disponible } }))}
+            onNuevo={nuevoChat}
+            onCliente={(id, entrada) => aplicar((d, envios) => llega(d, id, entrada, envios))}
+            // Responder como negocio toma el chat, así el bot no habla encima.
+            onAsesor={(id, texto) => aplicar((d, envios) => escribir(cambiarChat(d, id, (c) => ({ ...c, modo: 'manual', pedido: null })), id, texto, 'asesor', envios))}
+            onModo={(id, modo) => aplicar((d) => cambiarChat(d, id, (c) => ({ ...c, modo, pedido: null, fallos: 0 })))} />
         )}
 
         {seccion === 'validar' && (
           <ul className="space-y-3">
             {pendientes.length === 0 && <li className="tarjeta text-white/55">No hay ventas por validar.</li>}
             <AnimatePresence>
-              {pendientes.map((v) => (
-                <motion.li key={v.id} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.94 }} className="tarjeta flex flex-wrap items-center gap-3">
-                  {fila(v)}
-                  <p className="font-sora text-xl">{pesos(v.valor)}</p>
-                  <button onClick={() => resolver(v.id, 'validada')} className="boton boton-marca">Validar</button>
-                  <button onClick={() => setRechazar(v.id)} className="boton text-red-300">Rechazar</button>
-                </motion.li>
-              ))}
+              {pendientes.map((v) => {
+                const efectivo = esEfectivo(v.medio);
+                const sinUbicacion = efectivo && !v.ubicacion;
+                const paso = efectivo
+                  ? sinUbicacion ? '⏳ Esperando la ubicación' : '🛵 Cobrar al entregar'
+                  : v.captura ? '📸 Captura recibida: revisa que llegó el pago' : '⏳ Esperando la captura';
+                return (
+                  <motion.li key={v.id} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, scale: 0.94 }} className="tarjeta flex flex-wrap items-center gap-3">
+                    {fila(v)}
+                    <p className="font-sora text-xl">{soles(v.valor)}</p>
+                    <div className="w-full min-w-0">
+                      <p className="text-sm text-amber-300">{paso}</p>
+                      <Ubicacion v={v} />
+                      {v.captura && (v.captura === 'prueba'
+                        ? <p className="text-sm text-white/55">📷 Captura de prueba</p>
+                        : <a href={v.captura} target="_blank" rel="noreferrer"><img src={v.captura} alt={`Captura del pago #${v.id}`} className="mt-2 max-h-40 rounded-2xl" /></a>)}
+                    </div>
+                    <button onClick={() => resolver(v.id, 'validada')} disabled={sinUbicacion} className="boton boton-marca disabled:cursor-not-allowed disabled:opacity-40">{efectivo ? 'Cobrado: validar' : 'Validar pago'}</button>
+                    <button onClick={() => setRechazar(v.id)} className="boton text-red-300">Rechazar</button>
+                  </motion.li>
+                );
+              })}
             </AnimatePresence>
           </ul>
         )}
@@ -170,8 +271,12 @@ export default function Panel() {
             <ul className="space-y-3">
               {ventas.filter((v) => v.estado === filtro).reverse().map((v) => (
                 <li key={v.id} className="tarjeta flex items-center gap-3">
-                  {fila(v)}
-                  <div className="text-right"><p className="font-sora">{pesos(v.valor)}</p><p className="text-sm text-[#d8b4fe]">Comisión {pesos(v.comision)}</p></div>
+                  <div className="min-w-0 flex-1">
+                    {fila(v)}
+                    <Ubicacion v={v} />
+                    {v.chatId && falta(v) === 'ubicacion' && <p className="text-sm text-amber-300">⏳ Falta la ubicación</p>}
+                  </div>
+                  <p className="font-sora">{soles(v.valor)}</p>
                 </li>
               ))}
             </ul>
@@ -182,12 +287,12 @@ export default function Panel() {
           <>
             <form onSubmit={agregarGasto} className="tarjeta mb-4 flex flex-col gap-2 sm:flex-row">
               <input name="categoria" className="campo" aria-label="Categoría" placeholder="Categoría" />
-              <input name="valor" className="campo" aria-label="Valor" placeholder="Valor, ej. 20 mil" />
+              <input name="valor" className="campo" aria-label="Monto en soles" placeholder="Monto, ej. 25.50" />
               <button className="boton boton-marca shrink-0">Agregar</button>
             </form>
             <ul className="space-y-3">
               {[...gastos].reverse().map((g) => (
-                <li key={g.id} className="tarjeta flex justify-between"><span>{g.categoria}</span><span className="font-sora">{pesos(g.valor)}</span></li>
+                <li key={g.id} className="tarjeta flex justify-between"><span>{g.categoria}</span><span className="font-sora">{soles(g.valor)}</span></li>
               ))}
             </ul>
           </>
@@ -196,15 +301,15 @@ export default function Panel() {
         {seccion === 'tablero' && (
           <div className="space-y-4">
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              {([['Vendido', suma(validadas)], ['Gastos', suma(gastos)], ['Comisiones', validadas.reduce((t, v) => t + v.comision, 0)]] as const).map(([n, v]) => (
-                <div key={n} className="tarjeta"><p className="text-sm text-white/55">{n}</p><p className="font-sora text-2xl">{pesos(v)}</p></div>
+              {([['Vendido', suma(validadas)], ['Gastos', suma(gastos)], ['Ganancia', suma(validadas) - suma(gastos)]] as const).map(([n, v]) => (
+                <div key={n} className="tarjeta"><p className="text-sm text-white/55">{n}</p><p className="font-sora text-2xl">{soles(v)}</p></div>
               ))}
             </div>
             <div className="tarjeta">
               <p className="mb-3 font-semibold">Ventas contra gastos por mes</p>
               <div className="flex h-44 items-end gap-3">
                 {porMes.map(({ m, vendido, gastado }) => (
-                  <div key={m} className="flex h-full flex-1 flex-col items-center justify-end gap-1" role="img" aria-label={`${m}: vendido ${pesos(vendido)}, gastos ${pesos(gastado)}`} title={`${m}: ${pesos(vendido)} / ${pesos(gastado)}`}>
+                  <div key={m} className="flex h-full flex-1 flex-col items-center justify-end gap-1" role="img" aria-label={`${m}: vendido ${soles(vendido)}, gastos ${soles(gastado)}`} title={`${m}: ${soles(vendido)} / ${soles(gastado)}`}>
                     <div className="flex w-full flex-1 items-end justify-center gap-1">
                       <div className="w-1/2 rounded-full bg-[#a855f7]" style={{ height: `${(vendido / tope) * 100}%` }} />
                       <div className="w-1/2 rounded-full bg-white/30" style={{ height: `${(gastado / tope) * 100}%` }} />
@@ -219,7 +324,7 @@ export default function Panel() {
               <p className="font-semibold">Gastos por categoría</p>
               {categorias.map(({ c, v }) => (
                 <div key={c}>
-                  <p className="flex justify-between text-sm"><span>{c}</span><span>{pesos(v)}</span></p>
+                  <p className="flex justify-between text-sm"><span>{c}</span><span>{soles(v)}</span></p>
                   <div className="mt-1 h-2 rounded-full bg-white/10"><div className="h-2 rounded-full bg-[#a855f7]" style={{ width: `${(v / suma(gastos)) * 100}%` }} /></div>
                 </div>
               ))}
@@ -228,16 +333,12 @@ export default function Panel() {
         )}
 
         {seccion === 'ajustes' && (
-          <div className="tarjeta space-y-4">
-            <label className="block">Comisión por venta (%)
-              <input type="number" min={0} max={100} className="campo mt-2" value={porcentaje} onChange={(e) => setDatos({ ...datos, porcentaje: Math.min(100, Math.max(0, Number(e.target.value))) })} />
-            </label>
-            <button onClick={() => { setDatos(ejemplo()); avisar('Datos de ejemplo restaurados'); }} className="boton">Restaurar datos de ejemplo</button>
-          </div>
+          <Ajustes ajustes={ajustes} onCambio={(a) => aplicar((d) => ({ ...d, ajustes: a }))}
+            onRestaurar={() => { aplicar((d) => ({ ...ejemplo(), offset: d.offset })); avisar('Datos de ejemplo restaurados'); }} />
         )}
       </main>
 
-      <ConfirmDialog open={rechazar !== null} title="¿Rechazar venta?" text="La venta no sumará comisión." confirmLabel="Rechazar"
+      <ConfirmDialog open={rechazar !== null} title="¿Rechazar venta?" text="Se le avisará al cliente." confirmLabel="Rechazar"
         onCancel={() => setRechazar(null)} onConfirm={() => { resolver(rechazar!, 'rechazada'); setRechazar(null); }} />
       <ToastContainer />
     </div>

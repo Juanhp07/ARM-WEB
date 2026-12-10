@@ -3,7 +3,7 @@
 @tailwind components;
 @tailwind utilities;
 
-html, body { background: #08080C; color: white; }
+html, body { background: #08080C; color: white; color-scheme: dark; }
 .cristal { background: rgba(0,0,0,.4); backdrop-filter: blur(28px) saturate(1.15); box-shadow: 0 24px 60px -12px rgba(0,0,0,.55); }
 .tarjeta { background: rgba(255,255,255,.05); border-radius: 1.5rem; padding: 1.25rem; }
 .campo { width: 100%; min-height: 44px; border-radius: 9999px; background: rgba(255,255,255,.08); padding: 0 1rem; outline: none; }

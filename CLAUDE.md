@@ -19,7 +19,7 @@ Flujo: el cliente escribe → el bot responde con los mensajes del negocio y tom
 ## Estado actual
 Hecho: bandeja de chats con piloto automático y modo manual, puente local de Telegram (`TELEGRAM_BOT_TOKEN` en `.env.local`), por validar, ventas, gastos, tablero y ajustes. Datos en `localStorage`. Login de Supabase creado pero sin claves.
 
-Falta, en orden: 1) datos en Supabase (ajustar la migración a chats y soles), 2) publicación con webhook de Telegram y token secreto, 3) Gemini de respaldo, 4) planes y cobro, 5) WhatsApp.
+Falta, en orden: 1) datos en Supabase (ajustar la migración a chats y soles, con una tabla `clientes`: nombre, id de Telegram/WhatsApp, ubicación e historial de compras; borrar un chat no borra al cliente), 2) publicación con webhook de Telegram y token secreto, 3) Gemini de respaldo, 4) planes y cobro, 5) WhatsApp.
 
 El diseño vigente está en `docs/superpowers/specs/2026-12-10-chats-peru-design.md` (`docs/diseno-arm.md` es el anterior).
 
